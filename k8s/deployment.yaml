@@ -1,0 +1,170 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: honey-db
+  namespace: honey
+spec:
+  selector:
+    app: honey-db
+  ports:
+    - port: 3306
+      targetPort: 3306
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: honey-db
+  namespace: honey
+spec:
+  serviceName: honey-db
+  replicas: 1
+  selector:
+    matchLabels:
+      app: honey-db
+  template:
+    metadata:
+      labels:
+        app: honey-db
+    spec:
+      containers:
+        - name: mariadb
+          image: mariadb:11
+          ports:
+            - containerPort: 3306
+          env:
+            - name: MARIADB_DATABASE
+              value: honey_management
+            - name: MARIADB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: honey-db
+                  key: username
+            - name: MARIADB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: honey-db
+                  key: password
+            - name: MARIADB_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: honey-db
+                  key: root-password
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mysql
+          readinessProbe:
+            exec:
+              command: ["mariadb-admin", "ping", "--silent"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: honey-backend
+  namespace: honey
+spec:
+  selector:
+    app: honey-backend
+  ports:
+    - port: 3000
+      targetPort: 3000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: honey-backend
+  namespace: honey
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: honey-backend
+  template:
+    metadata:
+      labels:
+        app: honey-backend
+    spec:
+      containers:
+        - name: backend
+          image: muneza123/honey-management-backend:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3000
+          env:
+            - name: PORT
+              value: "3000"
+            - name: DB_HOST
+              value: honey-db
+            - name: DB_NAME
+              value: honey_management
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: honey-db
+                  key: username
+            - name: DB_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: honey-db
+                  key: password
+            - name: APP_CURRENCY
+              value: USD
+            - name: APP_TIMEZONE
+              value: Africa/Kigali
+          readinessProbe:
+            tcpSocket:
+              port: 3000
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: honey-frontend
+  namespace: honey
+spec:
+  type: LoadBalancer
+  selector:
+    app: honey-frontend
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: honey-frontend
+  namespace: honey
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: honey-frontend
+  template:
+    metadata:
+      labels:
+        app: honey-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: muneza123/honey-management-frontend:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+          env:
+            - name: PORT
+              value: "8080"
+            - name: BACKEND_URL
+              value: http://honey-backend:3000
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+            periodSeconds: 10
